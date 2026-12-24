@@ -2,11 +2,12 @@ using System.Text.Json;
 
 namespace CsharpBlazorBoilerplate.Endpoints;
 
-// --- Модели данных ---
 public class Meter
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;
+    public string Icon { get; set; } = "⚡";
+    public string AccentColor { get; set; } = "#2563eb";
     public string Unit { get; set; } = "кВт·ч";
     public List<TariffTier> Tiers { get; set; } = new();
     public List<MeterReading> Readings { get; set; } = new();
@@ -15,7 +16,7 @@ public class Meter
 public class TariffTier
 {
     public int Order { get; set; }
-    public decimal? MaxVolume { get; set; } // null = безлимит
+    public decimal? MaxVolume { get; set; }
     public decimal PricePerUnit { get; set; }
 }
 
@@ -44,11 +45,9 @@ public class TierBreakdown
     public decimal Cost { get; set; }
 }
 
-// --- Сервис расчётов и хранения ---
 public class BillingService
 {
-    // Используем системную временную папку, куда есть права на запись в Docker/Linux
-    private readonly string _filePath = Path.Combine(Path.GetTempPath(), "salomatin_storage.json");
+    private readonly string _filePath = Path.Combine(Path.GetTempPath(), "salomatin_modern_v3.json");
     public List<Meter> Meters { get; private set; } = new();
 
     public BillingService()
@@ -121,24 +120,32 @@ public class BillingService
         return receipts;
     }
 
-    public void AddReading(Guid meterId, DateTime date, decimal value)
+    public void AddReading(Guid meterId, DateTime date, decimal value, bool isDelta = false)
     {
         var meter = Meters.First(m => m.Id == meterId);
         var sorted = meter.Readings.OrderBy(r => r.Date).ToList();
 
         if (sorted.Any(r => r.Date.Date == date.Date))
-            throw new ArgumentException("Показание на эту дату уже существует.");
+            throw new ArgumentException("Запись на эту дату уже существует.");
 
         var prev = sorted.LastOrDefault(r => r.Date < date);
         var next = sorted.FirstOrDefault(r => r.Date > date);
 
-        if (prev != null && value < prev.Value)
-            throw new ArgumentException($"Значение ({value}) меньше предыдущего ({prev.Value} от {prev.Date:d}).");
+        decimal actualMeterValue = value;
+        if (isDelta)
+        {
+            if (value < 0)
+                throw new ArgumentException("Расход за период не может быть отрицательным.");
+            actualMeterValue = (prev?.Value ?? 0m) + value;
+        }
 
-        if (next != null && value > next.Value)
-            throw new ArgumentException($"Значение ({value}) больше следующего ({next.Value} от {next.Date:d}).");
+        if (prev != null && actualMeterValue < prev.Value)
+            throw new ArgumentException($"Показание ({actualMeterValue}) меньше предыдущего ({prev.Value} от {prev.Date:dd.MM.yyyy}). Переключитесь на «Расход за период», если вводите объём.");
 
-        meter.Readings.Add(new MeterReading { Date = date, Value = value });
+        if (next != null && actualMeterValue > next.Value)
+            throw new ArgumentException($"Показание ({actualMeterValue}) больше следующего ({next.Value} от {next.Date:dd.MM.yyyy}).");
+
+        meter.Readings.Add(new MeterReading { Date = date, Value = actualMeterValue });
         SaveData();
     }
 
@@ -157,6 +164,39 @@ public class BillingService
             throw new ArgumentException($"Новое значение больше следующего ({sorted[idx + 1].Value}).");
 
         sorted[idx].Value = newValue;
+        SaveData();
+    }
+
+    public void DeleteReading(Guid meterId, Guid readingId)
+    {
+        var meter = Meters.First(m => m.Id == meterId);
+        var item = meter.Readings.FirstOrDefault(r => r.Id == readingId);
+        if (item != null)
+        {
+            meter.Readings.Remove(item);
+            SaveData();
+        }
+    }
+
+    public void AddMeter(string name, string icon, string unit, decimal tier1Limit, decimal tier1Price, decimal tier2Price)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Введите название счётчика.");
+        Meters.Add(new Meter
+        {
+            Name = name.Trim(),
+            Icon = string.IsNullOrWhiteSpace(icon) ? "📊" : icon.Trim(),
+            AccentColor = "#7c3aed",
+            Unit = string.IsNullOrWhiteSpace(unit) ? "ед." : unit.Trim(),
+            Tiers = new List<TariffTier>
+            {
+                new() { Order = 1, MaxVolume = tier1Limit > 0 ? tier1Limit : 100m, PricePerUnit = tier1Price },
+                new() { Order = 2, MaxVolume = null, PricePerUnit = tier2Price }
+            },
+            Readings = new List<MeterReading>
+            {
+                new() { Date = DateTime.Today.AddMonths(-1), Value = 0m }
+            }
+        });
         SaveData();
     }
 
@@ -182,7 +222,9 @@ public class BillingService
         {
             new Meter
             {
-                Name = "Электроэнергия (Ступенчатый тариф)",
+                Name = "Электроэнергия",
+                Icon = "⚡",
+                AccentColor = "#2563eb",
                 Unit = "кВт·ч",
                 Tiers = new List<TariffTier>
                 {
@@ -194,7 +236,26 @@ public class BillingService
                 {
                     new() { Date = new DateTime(2026, 1, 25), Value = 1000m },
                     new() { Date = new DateTime(2026, 2, 25), Value = 1140m },
-                    new() { Date = new DateTime(2026, 4, 25), Value = 1460m }
+                    new() { Date = new DateTime(2026, 4, 25), Value = 1460m },
+                    new() { Date = new DateTime(2026, 5, 25), Value = 1650m }
+                }
+            },
+            new Meter
+            {
+                Name = "Холодная вода",
+                Icon = "💧",
+                AccentColor = "#0284c7",
+                Unit = "м³",
+                Tiers = new List<TariffTier>
+                {
+                    new() { Order = 1, MaxVolume = 10m, PricePerUnit = 42.50m },
+                    new() { Order = 2, MaxVolume = null, PricePerUnit = 68.00m }
+                },
+                Readings = new List<MeterReading>
+                {
+                    new() { Date = new DateTime(2026, 3, 25), Value = 210m },
+                    new() { Date = new DateTime(2026, 4, 25), Value = 218m },
+                    new() { Date = new DateTime(2026, 5, 25), Value = 231m }
                 }
             }
         };
@@ -221,7 +282,6 @@ public class BillingService
     }
 }
 
-// --- API Эндпоинты ---
 public static class BillingEndpoints
 {
     public static void MapBillingEndpoints(this WebApplication app)
@@ -231,7 +291,6 @@ public static class BillingEndpoints
     }
 }
 
-// --- C# Модульные самотесты ---
 public static class BillingSelfTests
 {
     public static List<string> RunAll()

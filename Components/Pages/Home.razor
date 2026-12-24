@@ -3,86 +3,233 @@
 @using CsharpBlazorBoilerplate.Endpoints
 @inject BillingService Billing
 
-<PageTitle>Учёт ЖКХ и ступенчатые тарифы</PageTitle>
+<PageTitle>Умный учёт ЖКХ</PageTitle>
 
-<div class="billing-container">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-        <h2 style="margin:0;">Калькулятор ЖКХ (Ступенчатые тарифы)</h2>
-        <button class="btn-sm" @onclick="ResetDemo">Сбросить демо-данные</button>
+<div class="shell">
+    <!-- Шапка -->
+    <div class="navbar">
+        <div class="brand-block">
+            <div class="brand-logo">⚡</div>
+            <div>
+                <h1 class="brand-title">Учёт ЖКХ и ступенчатые тарифы</h1>
+                <p class="brand-sub">Прогрессивные шкалы, перерасчёт пропусков и прогноз расходов</p>
+            </div>
+        </div>
+
+        <button class="pill-btn" @onclick="ResetDemo" title="Восстановить демо-данные">
+            ↺ Сбросить демо
+        </button>
     </div>
+
+    <!-- Панель выбора счётчиков -->
+    <div class="meter-bar">
+        @foreach (var meter in Billing.Meters)
+        {
+            <button class="pill-btn @(_selectedMeter?.Id == meter.Id ? "active" : "")"
+                    @onclick="() => SelectMeter(meter)">
+                <span>@meter.Icon</span>
+                <span>@meter.Name</span>
+            </button>
+        }
+        <button class="pill-btn add-meter" @onclick="() => _showNewMeterForm = !_showNewMeterForm">
+            + Новый счётчик
+        </button>
+    </div>
+
+    <!-- Выдвижная панель добавления нового счётчика -->
+    @if (_showNewMeterForm)
+    {
+        <div class="bento-card" style="margin-bottom:24px; border-color:#cbd5e1;">
+            <div class="eyebrow">Новый прибор учёта</div>
+            <div class="inputs-row" style="grid-template-columns: 2fr 1fr 1fr 1fr 1fr;">
+                <div>
+                    <label class="field-label">Название</label>
+                    <input class="modern-input" placeholder="Например: Газ" @bind="_nmName" />
+                </div>
+                <div>
+                    <label class="field-label">Ед. изм.</label>
+                    <input class="modern-input" placeholder="м³" @bind="_nmUnit" />
+                </div>
+                <div>
+                    <label class="field-label">Лимит 1-й ст.</label>
+                    <input type="number" class="modern-input" @bind="_nmLimit" />
+                </div>
+                <div>
+                    <label class="field-label">Цена 1-й ст. (₽)</label>
+                    <input type="number" step="0.01" class="modern-input" @bind="_nmPrice1" />
+                </div>
+                <div>
+                    <label class="field-label">Цена 2-й ст. (₽)</label>
+                    <input type="number" step="0.01" class="modern-input" @bind="_nmPrice2" />
+                </div>
+            </div>
+            <div style="display:flex; gap:10px;">
+                <button class="submit-btn" style="width:auto;" @onclick="CreateNewMeter">Создать счётчик</button>
+                <button class="pill-btn" @onclick="() => _showNewMeterForm = false">Отмена</button>
+            </div>
+        </div>
+    }
 
     @if (_selectedMeter != null)
     {
         var receipts = Billing.GetAllReceipts(_selectedMeter);
         var forecast = Billing.GetForecast(_selectedMeter);
+        var lastReading = _selectedMeter.Readings.OrderBy(r => r.Date).LastOrDefault();
+        var preview = GetLivePreview(lastReading);
 
-        <div class="billing-grid">
-            <div class="billing-card" style="margin-bottom:0;">
-                <h4>Действующие ступени (@_selectedMeter.Name)</h4>
-                <ul>
-                    @foreach (var tier in _selectedMeter.Tiers)
+        <!-- Bento-карточки метрик -->
+        <div class="bento-grid">
+            <!-- Прогноз (Акцентная тёмная карточка) -->
+            <div class="bento-card hero-card col-4">
+                <div class="eyebrow">Прогноз на след. месяц</div>
+                <div class="big-num">@forecast.ForecastCost.ToString("N2") ₽</div>
+                <div class="sub-metric">
+                    <span>Средний расход:</span>
+                    <strong>@forecast.AvgMonthlyVolume @_selectedMeter.Unit / мес.</strong>
+                </div>
+            </div>
+
+            <!-- Текущее показание -->
+            <div class="bento-card col-4">
+                <div class="eyebrow">Последнее показание</div>
+                <div class="big-num">@(lastReading?.Value.ToString("N2") ?? "0") <span style="font-size:18px; font-weight:600; color:var(--ink-secondary);">@_selectedMeter.Unit</span></div>
+                <div style="font-size:13px; color:var(--ink-secondary); margin-top:6px;">
+                    @(lastReading != null ? $"Зафиксировано {lastReading.Date:dd.MM.yyyy}" : "Показаний пока нет")
+                </div>
+            </div>
+
+            <!-- Шкала тарифов -->
+            <div class="bento-card col-4">
+                <div class="eyebrow">Ступени тарифа (@_selectedMeter.Name)</div>
+                <div class="tier-bar-track">
+                    <div class="tier-seg-1" style="width:45%;"></div>
+                    <div class="tier-seg-2" style="width:35%;"></div>
+                    <div class="tier-seg-3" style="width:20%;"></div>
+                </div>
+                <div class="tier-chips">
+                    @for (int i = 0; i < _selectedMeter.Tiers.Count; i++)
                     {
-                        <li>
-                            Ступень @tier.Order:
-                            @(tier.MaxVolume.HasValue ? $"до {tier.MaxVolume} {_selectedMeter.Unit}" : "свыше лимита")
-                            — <strong>@tier.PricePerUnit.ToString("N2") ₽</strong>
-                        </li>
+                        var t = _selectedMeter.Tiers[i];
+                        string dotColor = i == 0 ? "#10b981" : (i == 1 ? "#f59e0b" : "#ef4444");
+                        <div class="tier-chip">
+                            <span class="dot" style="background:@dotColor;"></span>
+                            <span>@(t.MaxVolume.HasValue ? $"до {t.MaxVolume}" : "свыше"):</span>
+                            <strong>@t.PricePerUnit.ToString("N2") ₽</strong>
+                        </div>
                     }
-                </ul>
+                </div>
             </div>
 
-            <div class="billing-card highlight" style="margin-bottom:0;">
-                <h4>Аналитика и прогноз на след. месяц</h4>
-                <p>Среднемесячный расход: <strong>@forecast.AvgMonthlyVolume @_selectedMeter.Unit</strong></p>
-                <p>Ожидаемое начисление: <strong>@forecast.ForecastCost.ToString("N2") ₽</strong></p>
-            </div>
-        </div>
+            <!-- Умный блок ввода с живым предпросмотром -->
+            <div class="bento-card col-12">
+                <div class="entry-layout">
+                    <div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+                            <div class="eyebrow" style="margin:0;">Внести данные</div>
+                            <div class="segmented" style="margin:0;">
+                                <button class="seg-btn @(_isDeltaMode ? "active" : "")" @onclick="() => SwitchMode(true)">
+                                    Расход за период
+                                </button>
+                                <button class="seg-btn @(!_isDeltaMode ? "active" : "")" @onclick="() => SwitchMode(false)">
+                                    Показание счётчика
+                                </button>
+                            </div>
+                        </div>
 
-        <div class="billing-card">
-            <h4>Внести новое показание</h4>
-            @if (!string.IsNullOrEmpty(_errorMessage))
+                        @if (!string.IsNullOrEmpty(_errorMessage))
+                        {
+                            <div class="error-banner">⚠️ @_errorMessage</div>
+                        }
+
+                        <div class="inputs-row">
+                            <div>
+                                <label class="field-label">Дата снятия показаний</label>
+                                <input type="date" class="modern-input" @bind="_newDate" />
+                            </div>
+                            <div>
+                                <label class="field-label">
+                                    @(_isDeltaMode
+                                        ? $"Расход ({_selectedMeter.Unit})"
+                                        : $"Показание (мин. {lastReading?.Value ?? 0})")
+                                </label>
+                                <input type="number" step="0.01" class="modern-input" @bind="_newValue" @bind:event="oninput" />
+                            </div>
+                        </div>
+
+                        <!-- Быстрые кнопки объёма -->
+                        <div class="quick-chips">
+                            <span style="font-size:12px; color:var(--ink-muted); align-self:center; margin-right:4px;">Быстро:</span>
+                            @foreach (var step in new[] { 50m, 100m, 150m, 250m })
+                            {
+                                <button type="button" class="quick-chip" @onclick="() => ApplyQuickStep(lastReading, step)">
+                                    +@step @_selectedMeter.Unit
+                                </button>
+                            }
+                        </div>
+
+                        <button class="submit-btn" @onclick="AddReading">
+                            Сохранить и рассчитать квитанцию
+                        </button>
+                    </div>
+
+                    <!-- Живое превью расчёта -->
+                    <div class="preview-box">
+                        <div>
+                            <div class="eyebrow">Предварительный расчёт</div>
+                            @if (preview != null)
+                            {
+                                <div class="preview-total">@preview.TotalCost.ToString("N2") ₽</div>
+                                <div style="font-size:13px; color:var(--ink-secondary); margin-bottom:10px;">
+                                    Расход <strong>@preview.TotalVolume @_selectedMeter.Unit</strong> за <strong>@preview.MonthsCovered мес.</strong>
+                                </div>
+                                <div style="display:flex; flex-direction:column; gap:4px;">
+                                    @foreach (var b in preview.Breakdown)
+                                    {
+                                        <div style="font-size:12px; color:var(--ink-secondary); display:flex; justify-content:space-between;">
+                                            <span>Ступень @b.TierOrder (@b.Volume × @b.PricePerUnit ₽)</span>
+                                            <strong>@b.Cost ₽</strong>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <div style="font-size:14px; color:var(--ink-muted); margin-top:12px;">
+                                    Введите корректное значение (больше предыдущего), чтобы увидеть расчёт по ступеням до сохранения.
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Графики -->
+            @if (receipts.Any())
             {
-                <div class="alert-error">@_errorMessage</div>
-            }
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Дата снятия</label>
-                    <input type="date" class="form-input" @bind="_newDate" />
-                </div>
-                <div class="form-group">
-                    <label>Значение (@_selectedMeter.Unit)</label>
-                    <input type="number" step="0.01" class="form-input" @bind="_newValue" />
-                </div>
-                <button class="btn-primary" @onclick="AddReading">Добавить показание</button>
-            </div>
-        </div>
-
-        @if (receipts.Any())
-        {
-            <div class="billing-grid">
-                <div class="billing-card" style="margin-bottom:0;">
-                    <h4>Объём потребления (@_selectedMeter.Unit)</h4>
-                    <svg viewBox="0 0 400 180" style="width:100%; background:#fafafa; border:1px solid #eee;">
+                <div class="bento-card col-6">
+                    <div class="eyebrow" style="margin-bottom:16px;">Потребление по периодам (@_selectedMeter.Unit)</div>
+                    <svg viewBox="0 0 420 185" style="width:100%; height:auto;">
                         @{
                             decimal maxVol = Math.Max(1m, receipts.Max(r => r.TotalVolume));
-                            int barWidth = 300 / receipts.Count;
+                            int barWidth = Math.Min(44, 260 / receipts.Count);
+                            double stepX = 360.0 / receipts.Count;
                         }
                         @for (int i = 0; i < receipts.Count; i++)
                         {
                             var r = receipts[i];
                             double h = (double)(r.TotalVolume / maxVol) * 120;
-                            double x = 40 + i * (barWidth + 10);
-                            double y = 140 - h;
-                            <rect x="@x" y="@y" width="@barWidth" height="@h" fill="#2563eb" />
-                            @((MarkupString)$"<text x='{x + barWidth / 2}' y='{y - 5}' font-size='10' text-anchor='middle'>{r.TotalVolume}</text>")
-                            @((MarkupString)$"<text x='{x + barWidth / 2}' y='160' font-size='10' text-anchor='middle'>{r.PeriodEnd:MM.yy}</text>")
+                            double x = 35 + i * stepX + (stepX - barWidth) / 2;
+                            double y = 148 - h;
+                            <rect x="@x" y="@y" width="@barWidth" height="@h" rx="6" fill="#2563eb" />
+                            @((MarkupString)$"<text x='{x + barWidth / 2}' y='{y - 6}' font-size='11' font-weight='700' fill='#0f172a' text-anchor='middle'>{r.TotalVolume}</text>")
+                            @((MarkupString)$"<text x='{x + barWidth / 2}' y='170' font-size='11' fill='#64748b' text-anchor='middle'>{r.PeriodEnd:MM.yy}</text>")
                         }
                     </svg>
                 </div>
 
-                <div class="billing-card" style="margin-bottom:0;">
-                    <h4>Динамика начислений (руб.)</h4>
-                    <svg viewBox="0 0 400 180" style="width:100%; background:#fafafa; border:1px solid #eee;">
+                <div class="bento-card col-6">
+                    <div class="eyebrow" style="margin-bottom:16px;">Динамика начислений (₽)</div>
+                    <svg viewBox="0 0 420 185" style="width:100%; height:auto;">
                         @{
                             decimal maxCost = Math.Max(1m, receipts.Max(r => r.TotalCost));
                             var points = new List<string>();
@@ -90,75 +237,95 @@
                         @for (int i = 0; i < receipts.Count; i++)
                         {
                             var r = receipts[i];
-                            double x = receipts.Count == 1 ? 200 : 40 + i * (320.0 / (receipts.Count - 1));
-                            double y = 140 - (double)(r.TotalCost / maxCost) * 110;
+                            double x = receipts.Count == 1 ? 210 : 45 + i * (330.0 / (receipts.Count - 1));
+                            double y = 145 - (double)(r.TotalCost / maxCost) * 108;
                             points.Add($"{x.ToString(System.Globalization.CultureInfo.InvariantCulture)},{y.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
-                            <circle cx="@x" cy="@y" r="4" fill="#16a34a" />
-                            @((MarkupString)$"<text x='{x}' y='{y - 8}' font-size='10' text-anchor='middle'>{r.TotalCost:F0}₽</text>")
-                            @((MarkupString)$"<text x='{x}' y='160' font-size='10' text-anchor='middle'>{r.PeriodEnd:MM.yy}</text>")
+                            <circle cx="@x" cy="@y" r="5" fill="#059669" stroke="#fff" stroke-width="2" />
+                            @((MarkupString)$"<text x='{x}' y='{y - 10}' font-size='11' font-weight='700' fill='#0f172a' text-anchor='middle'>{r.TotalCost:F0} ₽</text>")
+                            @((MarkupString)$"<text x='{x}' y='170' font-size='11' fill='#64748b' text-anchor='middle'>{r.PeriodEnd:MM.yy}</text>")
                         }
                         @if (points.Count > 1)
                         {
-                            <polyline fill="none" stroke="#16a34a" stroke-width="2" points="@string.Join(" ", points)" />
+                            <polyline fill="none" stroke="#059669" stroke-width="3" stroke-linecap="round" points="@string.Join(" ", points)" />
                         }
                     </svg>
                 </div>
-            </div>
-        }
+            }
 
-        <h4>История показаний и квитанции</h4>
-        <table class="billing-table">
-            <thead>
-                <tr>
-                    <th>Дата</th>
-                    <th>Показание</th>
-                    <th>Период</th>
-                    <th>Расход</th>
-                    <th>Детализация по ступеням</th>
-                    <th>Итого</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var reading in _selectedMeter.Readings.OrderBy(r => r.Date))
-                {
-                    var receipt = receipts.FirstOrDefault(rec => rec.ReadingId == reading.Id);
-                    <tr>
-                        <td>@reading.Date.ToString("dd.MM.yyyy")</td>
-                        <td>
-                            @if (_editingReadingId == reading.Id)
+            <!-- Таблица квитанций -->
+            <div class="bento-card col-12" style="padding:0; overflow:hidden;">
+                <div style="padding:20px 24px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center;">
+                    <div class="eyebrow" style="margin:0;">История показаний и квитанции</div>
+                    <span class="tag tag-slate">Записей: @_selectedMeter.Readings.Count</span>
+                </div>
+                <div style="overflow-x:auto;">
+                    <table class="clean-table">
+                        <thead>
+                            <tr>
+                                <th>Дата</th>
+                                <th>Показание</th>
+                                <th>Период</th>
+                                <th>Расход</th>
+                                <th>Разбивка по ступеням</th>
+                                <th>К оплате</th>
+                                <th style="text-align:right;">Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var reading in _selectedMeter.Readings.OrderByDescending(r => r.Date))
                             {
-                                <div style="display:flex; gap:4px;">
-                                    <input type="number" step="0.01" class="form-input" style="width:90px; padding:4px;" @bind="_editValue" />
-                                    <button class="btn-sm" @onclick="() => SaveEdit(reading.Id)">ОК</button>
-                                    <button class="btn-sm" @onclick="() => _editingReadingId = null">✕</button>
-                                </div>
+                                var receipt = receipts.FirstOrDefault(rec => rec.ReadingId == reading.Id);
+                                <tr>
+                                    <td><strong>@reading.Date.ToString("dd.MM.yyyy")</strong></td>
+                                    <td>
+                                        @if (_editingReadingId == reading.Id)
+                                        {
+                                            <div style="display:flex; gap:6px; align-items:center;">
+                                                <input type="number" step="0.01" class="modern-input" style="width:110px; padding:6px 10px;" @bind="_editValue" />
+                                                <button class="action-icon" @onclick="() => SaveEdit(reading.Id)" title="Сохранить">✓</button>
+                                                <button class="action-icon" @onclick="() => _editingReadingId = null" title="Отмена">✕</button>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span>@reading.Value.ToString("N2") @_selectedMeter.Unit</span>
+                                        }
+                                    </td>
+                                    @if (receipt != null)
+                                    {
+                                        <td>
+                                            <span class="tag @(receipt.MonthsCovered > 1 ? "tag-amber" : "tag-green")">
+                                                @receipt.MonthsCovered мес.
+                                            </span>
+                                        </td>
+                                        <td><strong>@receipt.TotalVolume @_selectedMeter.Unit</strong></td>
+                                        <td>
+                                            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                                                @foreach (var b in receipt.Breakdown)
+                                                {
+                                                    <span class="tag tag-slate">
+                                                        Ст.@b.TierOrder: @b.Volume × @b.PricePerUnit₽ = @b.Cost₽
+                                                    </span>
+                                                }
+                                            </div>
+                                        </td>
+                                        <td style="font-size:16px;"><strong>@receipt.TotalCost.ToString("N2") ₽</strong></td>
+                                    }
+                                    else
+                                    {
+                                        <td colspan="4" style="color:var(--ink-muted);">Начальное показание</td>
+                                    }
+                                    <td style="text-align:right; white-space:nowrap;">
+                                        <button class="action-icon" @onclick="() => StartEdit(reading)" title="Изменить">✎</button>
+                                        <button class="action-icon del" style="margin-left:4px;" @onclick="() => DeleteReading(reading.Id)" title="Удалить">🗑</button>
+                                    </td>
+                                </tr>
                             }
-                            else
-                            {
-                                <span>@reading.Value</span>
-                                <button class="btn-sm" style="margin-left:6px;" @onclick="() => StartEdit(reading)">Изм.</button>
-                            }
-                        </td>
-                        @if (receipt != null)
-                        {
-                            <td>@receipt.MonthsCovered мес.</td>
-                            <td>@receipt.TotalVolume @_selectedMeter.Unit</td>
-                            <td>
-                                @foreach (var b in receipt.Breakdown)
-                                {
-                                    <div style="font-size:13px;">Ст. @b.TierOrder: @b.Volume × @b.PricePerUnit₽ = @b.Cost₽</div>
-                                }
-                            </td>
-                            <td><strong>@receipt.TotalCost.ToString("N2") ₽</strong></td>
-                        }
-                        else
-                        {
-                            <td colspan="4" style="color:#64748b;">Начальное показание</td>
-                        }
-                    </tr>
-                }
-            </tbody>
-        </table>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
     }
 </div>
 
@@ -166,32 +333,90 @@
     private Meter? _selectedMeter;
     private DateTime _newDate = DateTime.Today;
     private decimal _newValue;
+    private bool _isDeltaMode = true; // По умолчанию удобный ввод расхода за период
     private string? _errorMessage;
 
     private Guid? _editingReadingId;
     private decimal _editValue;
 
+    // Поля нового счётчика
+    private bool _showNewMeterForm = false;
+    private string _nmName = "Газ";
+    private string _nmUnit = "м³";
+    private decimal _nmLimit = 100m;
+    private decimal _nmPrice1 = 7.50m;
+    private decimal _nmPrice2 = 9.80m;
+
     protected override void OnInitialized()
     {
-        LoadSelectedMeter();
+        SelectMeter(Billing.Meters.FirstOrDefault());
     }
 
-    private void LoadSelectedMeter()
+    private void SelectMeter(Meter? meter)
     {
-        _selectedMeter = Billing.Meters.FirstOrDefault();
-        if (_selectedMeter != null && _selectedMeter.Readings.Any())
+        _selectedMeter = meter;
+        _errorMessage = null;
+        _editingReadingId = null;
+        UpdateSuggestedInputs();
+    }
+
+    private void SwitchMode(bool isDelta)
+    {
+        _isDeltaMode = isDelta;
+        _errorMessage = null;
+        UpdateSuggestedInputs();
+    }
+
+    private void ApplyQuickStep(MeterReading? last, decimal step)
+    {
+        _errorMessage = null;
+        _newValue = _isDeltaMode ? step : (last?.Value ?? 0m) + step;
+    }
+
+    private void UpdateSuggestedInputs()
+    {
+        if (_selectedMeter == null) return;
+        var last = _selectedMeter.Readings.OrderBy(r => r.Date).LastOrDefault();
+        _newDate = last != null ? last.Date.AddMonths(1) : DateTime.Today;
+        _newValue = _isDeltaMode ? 120m : (last?.Value ?? 0m) + 120m;
+    }
+
+    private Receipt? GetLivePreview(MeterReading? last)
+    {
+        if (_selectedMeter == null || last == null) return null;
+        decimal targetValue = _isDeltaMode ? last.Value + _newValue : _newValue;
+        if (targetValue < last.Value || _newDate <= last.Date) return null;
+
+        try
         {
-            _newDate = _selectedMeter.Readings.Max(r => r.Date).AddMonths(1);
-            _newValue = _selectedMeter.Readings.Max(r => r.Value) + 100;
+            var dummyCurr = new MeterReading { Date = _newDate, Value = targetValue };
+            return Billing.CalculateReceipt(last, dummyCurr, _selectedMeter.Tiers);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void CreateNewMeter()
+    {
+        _errorMessage = null;
+        try
+        {
+            Billing.AddMeter(_nmName, "🔥", _nmUnit, _nmLimit, _nmPrice1, _nmPrice2);
+            _showNewMeterForm = false;
+            SelectMeter(Billing.Meters.LastOrDefault());
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
         }
     }
 
     private void ResetDemo()
     {
-        _errorMessage = null;
-        _editingReadingId = null;
         Billing.ResetDemoData();
-        LoadSelectedMeter();
+        SelectMeter(Billing.Meters.FirstOrDefault());
     }
 
     private void AddReading()
@@ -200,9 +425,8 @@
         _errorMessage = null;
         try
         {
-            Billing.AddReading(_selectedMeter.Id, _newDate, _newValue);
-            _newDate = _newDate.AddMonths(1);
-            _newValue += 100;
+            Billing.AddReading(_selectedMeter.Id, _newDate, _newValue, _isDeltaMode);
+            UpdateSuggestedInputs();
         }
         catch (Exception ex)
         {
@@ -225,10 +449,19 @@
         {
             Billing.UpdateReading(_selectedMeter.Id, readingId, _editValue);
             _editingReadingId = null;
+            UpdateSuggestedInputs();
         }
         catch (Exception ex)
         {
             _errorMessage = ex.Message;
         }
+    }
+
+    private void DeleteReading(Guid readingId)
+    {
+        if (_selectedMeter == null) return;
+        _errorMessage = null;
+        Billing.DeleteReading(_selectedMeter.Id, readingId);
+        UpdateSuggestedInputs();
     }
 }
