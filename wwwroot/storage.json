@@ -1,0 +1,51 @@
+[
+  {
+    "Id": "a1e612f6-6433-40da-a7a4-b49e61313b5e",
+    "Name": "\u042D\u043B\u0435\u043A\u0442\u0440\u043E\u044D\u043D\u0435\u0440\u0433\u0438\u044F (\u0421\u0442\u0443\u043F\u0435\u043D\u0447\u0430\u0442\u044B\u0439 \u0442\u0430\u0440\u0438\u0444)",
+    "Unit": "\u043A\u0412\u0442\u00B7\u0447",
+    "Tiers": [
+      {
+        "Order": 1,
+        "MaxVolume": 150,
+        "PricePerUnit": 4.50
+      },
+      {
+        "Order": 2,
+        "MaxVolume": 300,
+        "PricePerUnit": 6.20
+      },
+      {
+        "Order": 3,
+        "MaxVolume": null,
+        "PricePerUnit": 8.90
+      }
+    ],
+    "Readings": [
+      {
+        "Id": "a0a15c78-ef8d-42bf-9627-5b2a11cb5039",
+        "Date": "2026-01-25T00:00:00",
+        "Value": 1000
+      },
+      {
+        "Id": "0a926adb-f67f-4c1b-86cd-a9c607850a3f",
+        "Date": "2026-02-25T00:00:00",
+        "Value": 1140
+      },
+      {
+        "Id": "f70974c1-5c2c-4a2a-9fab-a38f96841c35",
+        "Date": "2026-04-25T00:00:00",
+        "Value": 1460
+      },
+      {
+        "Id": "e67fdd8c-a79f-47bf-b7fa-98633f373628",
+        "Date": "2026-12-24T00:00:00+03:00",
+        "Value": 1560
+      },
+      {
+        "Id": "e12cab72-ddca-4840-948c-6a4f818ed8f9",
+        "Date": "2026-12-15T00:00:00",
+        "Value": 1500
+      }
+    ]
+  }
+]

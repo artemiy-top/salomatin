@@ -1,12 +1,217 @@
 @page "/"
+@rendermode InteractiveServer
+@using CsharpBlazorBoilerplate.Endpoints
+@inject BillingService Billing
 
-<PageTitle>Главная</PageTitle>
-<h1>C# Blazor Boilerplate</h1>
-<p>
-    Blazor Server на .NET 10: Razor Components, Kestrel и sky-deploy workflow.
-    Страница отрендерена на сервере.
-</p>
-<ul>
-    <li><a href="counter">Счётчик</a> — интерактивный компонент (Blazor Server).</li>
-    <li><a href="/healthz">/healthz</a> — статус приложения и PostgreSQL.</li>
-</ul>
+<PageTitle>Учёт ЖКХ и ступенчатые тарифы</PageTitle>
+
+<div class="billing-container">
+    <h2>Калькулятор ЖКХ (Ступенчатые тарифы)</h2>
+
+    @if (_selectedMeter != null)
+    {
+        var receipts = Billing.GetAllReceipts(_selectedMeter);
+        var forecast = Billing.GetForecast(_selectedMeter);
+
+        <div class="billing-grid">
+            <div class="billing-card" style="margin-bottom:0;">
+                <h4>Действующие ступени (@_selectedMeter.Name)</h4>
+                <ul>
+                    @foreach (var tier in _selectedMeter.Tiers)
+                    {
+                        <li>
+                            Ступень @tier.Order:
+                            @(tier.MaxVolume.HasValue ? $"до {tier.MaxVolume} {_selectedMeter.Unit}" : "свыше лимита")
+                            — <strong>@tier.PricePerUnit.ToString("C2")</strong>
+                        </li>
+                    }
+                </ul>
+            </div>
+
+            <div class="billing-card highlight" style="margin-bottom:0;">
+                <h4>Аналитика и прогноз на след. месяц</h4>
+                <p>Среднемесячный расход: <strong>@forecast.AvgMonthlyVolume @_selectedMeter.Unit</strong></p>
+                <p>Ожидаемое начисление: <strong>@forecast.ForecastCost.ToString("C2")</strong></p>
+            </div>
+        </div>
+
+        <div class="billing-card">
+            <h4>Внести новое показание</h4>
+            @if (!string.IsNullOrEmpty(_errorMessage))
+            {
+                <div class="alert-error">@_errorMessage</div>
+            }
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Дата снятия</label>
+                    <input type="date" class="form-input" @bind="_newDate" />
+                </div>
+                <div class="form-group">
+                    <label>Значение (@_selectedMeter.Unit)</label>
+                    <input type="number" step="0.01" class="form-input" @bind="_newValue" />
+                </div>
+                <button class="btn-primary" @onclick="AddReading">Добавить показание</button>
+            </div>
+        </div>
+
+        @if (receipts.Any())
+        {
+            <div class="billing-grid">
+                <div class="billing-card" style="margin-bottom:0;">
+                    <h4>Объём потребления (@_selectedMeter.Unit)</h4>
+                    <svg viewBox="0 0 400 180" style="width:100%; background:#fafafa; border:1px solid #eee;">
+                        @{
+                            decimal maxVol = Math.Max(1m, receipts.Max(r => r.TotalVolume));
+                            int barWidth = 300 / receipts.Count;
+                        }
+                        @for (int i = 0; i < receipts.Count; i++)
+                        {
+                            var r = receipts[i];
+                            double h = (double)(r.TotalVolume / maxVol) * 120;
+                            double x = 40 + i * (barWidth + 10);
+                            double y = 140 - h;
+                            <rect x="@x" y="@y" width="@barWidth" height="@h" fill="#2563eb" />
+                            @((MarkupString)$"<text x='{x + barWidth / 2}' y='{y - 5}' font-size='10' text-anchor='middle'>{r.TotalVolume}</text>")
+                            @((MarkupString)$"<text x='{x + barWidth / 2}' y='160' font-size='10' text-anchor='middle'>{r.PeriodEnd:MM.yy}</text>")
+                        }
+                    </svg>
+                </div>
+
+                <div class="billing-card" style="margin-bottom:0;">
+                    <h4>Динамика начислений (руб.)</h4>
+                    <svg viewBox="0 0 400 180" style="width:100%; background:#fafafa; border:1px solid #eee;">
+                        @{
+                            decimal maxCost = Math.Max(1m, receipts.Max(r => r.TotalCost));
+                            var points = new List<string>();
+                        }
+                        @for (int i = 0; i < receipts.Count; i++)
+                        {
+                            var r = receipts[i];
+                            double x = receipts.Count == 1 ? 200 : 40 + i * (320.0 / (receipts.Count - 1));
+                            double y = 140 - (double)(r.TotalCost / maxCost) * 110;
+                            points.Add($"{x.ToString(System.Globalization.CultureInfo.InvariantCulture)},{y.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+                            <circle cx="@x" cy="@y" r="4" fill="#16a34a" />
+                            @((MarkupString)$"<text x='{x}' y='{y - 8}' font-size='10' text-anchor='middle'>{r.TotalCost:F0}₽</text>")
+                            @((MarkupString)$"<text x='{x}' y='160' font-size='10' text-anchor='middle'>{r.PeriodEnd:MM.yy}</text>")
+                        }
+                        @if (points.Count > 1)
+                        {
+                            <polyline fill="none" stroke="#16a34a" stroke-width="2" points="@string.Join(" ", points)" />
+                        }
+                    </svg>
+                </div>
+            </div>
+        }
+
+        <h4>История показаний и квитанции</h4>
+        <table class="billing-table">
+            <thead>
+                <tr>
+                    <th>Дата</th>
+                    <th>Показание</th>
+                    <th>Период</th>
+                    <th>Расход</th>
+                    <th>Детализация по ступеням</th>
+                    <th>Итого</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var reading in _selectedMeter.Readings.OrderBy(r => r.Date))
+                {
+                    var receipt = receipts.FirstOrDefault(rec => rec.ReadingId == reading.Id);
+                    <tr>
+                        <td>@reading.Date.ToString("dd.MM.yyyy")</td>
+                        <td>
+                            @if (_editingReadingId == reading.Id)
+                            {
+                                <div style="display:flex; gap:4px;">
+                                    <input type="number" step="0.01" class="form-input" style="width:90px; padding:4px;" @bind="_editValue" />
+                                    <button class="btn-sm" @onclick="() => SaveEdit(reading.Id)">ОК</button>
+                                    <button class="btn-sm" @onclick="() => _editingReadingId = null">✕</button>
+                                </div>
+                            }
+                            else
+                            {
+                                <span>@reading.Value</span>
+                                <button class="btn-sm" style="margin-left:6px;" @onclick="() => StartEdit(reading)">Изм.</button>
+                            }
+                        </td>
+                        @if (receipt != null)
+                        {
+                            <td>@receipt.MonthsCovered мес.</td>
+                            <td>@receipt.TotalVolume @_selectedMeter.Unit</td>
+                            <td>
+                                @foreach (var b in receipt.Breakdown)
+                                {
+                                    <div style="font-size:13px;">Ст. @b.TierOrder: @b.Volume × @b.PricePerUnit₽ = @b.Cost₽</div>
+                                }
+                            </td>
+                            <td><strong>@receipt.TotalCost.ToString("C2")</strong></td>
+                        }
+                        else
+                        {
+                            <td colspan="4" style="color:#64748b;">Начальное показание</td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    private Meter? _selectedMeter;
+    private DateTime _newDate = DateTime.Today;
+    private decimal _newValue;
+    private string? _errorMessage;
+
+    private Guid? _editingReadingId;
+    private decimal _editValue;
+
+    protected override void OnInitialized()
+    {
+        _selectedMeter = Billing.Meters.FirstOrDefault();
+        if (_selectedMeter != null && _selectedMeter.Readings.Any())
+        {
+            _newValue = _selectedMeter.Readings.Max(r => r.Value) + 100;
+        }
+    }
+
+    private void AddReading()
+    {
+        if (_selectedMeter == null) return;
+        _errorMessage = null;
+        try
+        {
+            Billing.AddReading(_selectedMeter.Id, _newDate, _newValue);
+            _newDate = _newDate.AddMonths(1);
+            _newValue += 100;
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    private void StartEdit(MeterReading reading)
+    {
+        _errorMessage = null;
+        _editingReadingId = reading.Id;
+        _editValue = reading.Value;
+    }
+
+    private void SaveEdit(Guid readingId)
+    {
+        if (_selectedMeter == null) return;
+        _errorMessage = null;
+        try
+        {
+            Billing.UpdateReading(_selectedMeter.Id, readingId, _editValue);
+            _editingReadingId = null;
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+}

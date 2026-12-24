@@ -4,5 +4,8 @@
     "dev": "bun scripts/dev.ts",
     "dev:server": "dotnet run",
     "db:up": "bun scripts/dev-db.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0"
   }
 }

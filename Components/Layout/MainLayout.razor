@@ -1,12 +1,12 @@
 @inherits LayoutComponentBase
 
 <div class="page">
-    <nav class="nav">
-        <NavLink class="nav-link" href="" Match="NavLinkMatch.All">Главная</NavLink>
-        <NavLink class="nav-link" href="counter">Счётчик</NavLink>
-        <a class="nav-link" href="/healthz" target="_blank">healthz</a>
-    </nav>
-    <main class="content">
+    <header style="background:#1e293b; color:#fff; padding:12px 24px; display:flex; gap:20px; align-items:center;">
+        <strong>Учёт ЖКХ</strong>
+        <a href="/" style="color:#cbd5e1; text-decoration:none;">Калькулятор тарифов</a>
+    </header>
+
+    <main>
         @Body
     </main>
 </div>
