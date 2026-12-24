@@ -2,6 +2,7 @@ using System.Text.Json;
 
 namespace CsharpBlazorBoilerplate.Endpoints;
 
+// --- Модели данных ---
 public class Meter
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -43,6 +44,7 @@ public class TierBreakdown
     public decimal Cost { get; set; }
 }
 
+// --- Сервис расчётов и хранения ---
 public class BillingService
 {
     private readonly string _filePath = Path.Combine("wwwroot", "storage.json");
@@ -214,10 +216,62 @@ public class BillingService
     }
 }
 
+// --- API Эндпоинты ---
 public static class BillingEndpoints
 {
     public static void MapBillingEndpoints(this WebApplication app)
     {
         app.MapGet("/api/meters", (BillingService billing) => Results.Ok(billing.Meters));
+        app.MapGet("/api/test", () => Results.Ok(BillingSelfTests.RunAll()));
+    }
+}
+
+// --- C# Модульные самотесты ---
+public static class BillingSelfTests
+{
+    public static List<string> RunAll()
+    {
+        var results = new List<string>();
+        var service = new BillingService();
+        var tiers = new List<TariffTier>
+        {
+            new() { Order = 1, MaxVolume = 100m, PricePerUnit = 5.00m },
+            new() { Order = 2, MaxVolume = 200m, PricePerUnit = 7.00m },
+            new() { Order = 3, MaxVolume = null, PricePerUnit = 10.00m }
+        };
+
+        var r0 = service.CalculateReceipt(
+            new MeterReading { Date = new DateTime(2026, 1, 1), Value = 100m },
+            new MeterReading { Date = new DateTime(2026, 2, 1), Value = 100m },
+            tiers);
+        AssertEqual(0m, r0.TotalCost, "Тест 1 (Нулевой расход)", results);
+
+        var r100 = service.CalculateReceipt(
+            new MeterReading { Date = new DateTime(2026, 1, 1), Value = 0m },
+            new MeterReading { Date = new DateTime(2026, 2, 1), Value = 100m },
+            tiers);
+        AssertEqual(500.00m, r100.TotalCost, "Тест 2 (Граница 100)", results);
+
+        var r100_01 = service.CalculateReceipt(
+            new MeterReading { Date = new DateTime(2026, 1, 1), Value = 0m },
+            new MeterReading { Date = new DateTime(2026, 2, 1), Value = 100.01m },
+            tiers);
+        AssertEqual(500.07m, r100_01.TotalCost, "Тест 3 (+0.01 сверх лимита)", results);
+
+        var rSkip = service.CalculateReceipt(
+            new MeterReading { Date = new DateTime(2026, 1, 1), Value = 1000m },
+            new MeterReading { Date = new DateTime(2026, 3, 1), Value = 1200m },
+            tiers);
+        AssertEqual(1000.00m, rSkip.TotalCost, "Тест 4 (Пропущенный месяц)", results);
+
+        return results;
+    }
+
+    private static void AssertEqual(decimal expected, decimal actual, string testName, List<string> results)
+    {
+        if (expected == actual)
+            results.Add($"[OK] {testName}: ожидалось {expected}, получено {actual}");
+        else
+            results.Add($"[FAIL] {testName}: ожидалось {expected}, получено {actual}");
     }
 }
