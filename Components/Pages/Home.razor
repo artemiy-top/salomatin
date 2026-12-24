@@ -6,7 +6,10 @@
 <PageTitle>Учёт ЖКХ и ступенчатые тарифы</PageTitle>
 
 <div class="billing-container">
-    <h2>Калькулятор ЖКХ (Ступенчатые тарифы)</h2>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
+        <h2 style="margin:0;">Калькулятор ЖКХ (Ступенчатые тарифы)</h2>
+        <button class="btn-sm" @onclick="ResetDemo">Сбросить демо-данные</button>
+    </div>
 
     @if (_selectedMeter != null)
     {
@@ -22,7 +25,7 @@
                         <li>
                             Ступень @tier.Order:
                             @(tier.MaxVolume.HasValue ? $"до {tier.MaxVolume} {_selectedMeter.Unit}" : "свыше лимита")
-                            — <strong>@tier.PricePerUnit.ToString("C2")</strong>
+                            — <strong>@tier.PricePerUnit.ToString("N2") ₽</strong>
                         </li>
                     }
                 </ul>
@@ -31,7 +34,7 @@
             <div class="billing-card highlight" style="margin-bottom:0;">
                 <h4>Аналитика и прогноз на след. месяц</h4>
                 <p>Среднемесячный расход: <strong>@forecast.AvgMonthlyVolume @_selectedMeter.Unit</strong></p>
-                <p>Ожидаемое начисление: <strong>@forecast.ForecastCost.ToString("C2")</strong></p>
+                <p>Ожидаемое начисление: <strong>@forecast.ForecastCost.ToString("N2") ₽</strong></p>
             </div>
         </div>
 
@@ -146,7 +149,7 @@
                                     <div style="font-size:13px;">Ст. @b.TierOrder: @b.Volume × @b.PricePerUnit₽ = @b.Cost₽</div>
                                 }
                             </td>
-                            <td><strong>@receipt.TotalCost.ToString("C2")</strong></td>
+                            <td><strong>@receipt.TotalCost.ToString("N2") ₽</strong></td>
                         }
                         else
                         {
@@ -170,11 +173,25 @@
 
     protected override void OnInitialized()
     {
+        LoadSelectedMeter();
+    }
+
+    private void LoadSelectedMeter()
+    {
         _selectedMeter = Billing.Meters.FirstOrDefault();
         if (_selectedMeter != null && _selectedMeter.Readings.Any())
         {
+            _newDate = _selectedMeter.Readings.Max(r => r.Date).AddMonths(1);
             _newValue = _selectedMeter.Readings.Max(r => r.Value) + 100;
         }
+    }
+
+    private void ResetDemo()
+    {
+        _errorMessage = null;
+        _editingReadingId = null;
+        Billing.ResetDemoData();
+        LoadSelectedMeter();
     }
 
     private void AddReading()

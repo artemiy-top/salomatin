@@ -47,7 +47,8 @@ public class TierBreakdown
 // --- Сервис расчётов и хранения ---
 public class BillingService
 {
-    private readonly string _filePath = Path.Combine("wwwroot", "storage.json");
+    // Используем системную временную папку, куда есть права на запись в Docker/Linux
+    private readonly string _filePath = Path.Combine(Path.GetTempPath(), "salomatin_storage.json");
     public List<Meter> Meters { get; private set; } = new();
 
     public BillingService()
@@ -175,9 +176,33 @@ public class BillingService
         return (avgVol, forecastReceipt.TotalCost);
     }
 
+    public void ResetDemoData()
+    {
+        Meters = new List<Meter>
+        {
+            new Meter
+            {
+                Name = "Электроэнергия (Ступенчатый тариф)",
+                Unit = "кВт·ч",
+                Tiers = new List<TariffTier>
+                {
+                    new() { Order = 1, MaxVolume = 150m, PricePerUnit = 4.50m },
+                    new() { Order = 2, MaxVolume = 300m, PricePerUnit = 6.20m },
+                    new() { Order = 3, MaxVolume = null, PricePerUnit = 8.90m }
+                },
+                Readings = new List<MeterReading>
+                {
+                    new() { Date = new DateTime(2026, 1, 25), Value = 1000m },
+                    new() { Date = new DateTime(2026, 2, 25), Value = 1140m },
+                    new() { Date = new DateTime(2026, 4, 25), Value = 1460m }
+                }
+            }
+        };
+        SaveData();
+    }
+
     public void SaveData()
     {
-        Directory.CreateDirectory("wwwroot");
         var json = JsonSerializer.Serialize(Meters, new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(_filePath, json);
     }
@@ -191,27 +216,7 @@ public class BillingService
         }
         else
         {
-            Meters = new List<Meter>
-            {
-                new Meter
-                {
-                    Name = "Электроэнергия (Ступенчатый тариф)",
-                    Unit = "кВт·ч",
-                    Tiers = new List<TariffTier>
-                    {
-                        new() { Order = 1, MaxVolume = 150m, PricePerUnit = 4.50m },
-                        new() { Order = 2, MaxVolume = 300m, PricePerUnit = 6.20m },
-                        new() { Order = 3, MaxVolume = null, PricePerUnit = 8.90m }
-                    },
-                    Readings = new List<MeterReading>
-                    {
-                        new() { Date = new DateTime(2026, 1, 25), Value = 1000m },
-                        new() { Date = new DateTime(2026, 2, 25), Value = 1140m },
-                        new() { Date = new DateTime(2026, 4, 25), Value = 1460m }
-                    }
-                }
-            };
-            SaveData();
+            ResetDemoData();
         }
     }
 }
