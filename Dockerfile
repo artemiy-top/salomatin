@@ -14,8 +14,6 @@ WORKDIR /app
 
 COPY --from=build /app/publish .
 
-RUN mkdir -p /app/wwwroot && chown -R app:app /app/wwwroot
-
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
 
